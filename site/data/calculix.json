@@ -1,0 +1,38 @@
+{
+  "source": "ILR Calculix, comparateur officiel des prix de l'électricité au Luxembourg",
+  "url": "https://www.calculix.lu/fr/calculix-public-private/",
+  "date": "2026-11-22",
+  "query": { "network": "Creos", "kWhYear": 12000, "profile": "Profil de consommation ménagère", "newClientDiscounts": false },
+  "howToUpdate": "Refaire la requête sur calculix.lu (réseau Creos, 12000 kWh, profil ménage, remises nouveaux clients exclues), ouvrir « Détails & remises » de chaque offre, recopier la composante énergie HT (c€/kWh, ou total ÷ kWh pour les prix variables) et les frais fixes HT, puis changer la date. Vérifier aussi network et taxes.",
+  "network": {
+    "name": "Creos",
+    "kwh": 0.051,
+    "fixedMonthlyByPref": { "3": 7.42, "7": 12.84, "12": 19.61, "17": 26.39 },
+    "meteringMonthly": 5.72,
+    "note": "Tarifs d'utilisation du réseau Creos 2026, hors TVA (switchr.lu / ILR). La part fixe dépend de la puissance de référence."
+  },
+  "taxes": {
+    "compensationKwh": -0.0371,
+    "electricityTaxKwh": 0.001,
+    "vat": 0.08,
+    "note": "Taux en vigueur au relevé (ILR/E26/28, -0,0371 dès le 01/08/2026, subvention tripartite de 4 ct TTC, année 2026). Avant : -0,001 (ILR/E25/40). 2027 : règlement ILR attendu fin décembre 2026, -0,001 probable : refaire le relevé Calculix en janvier. Sur les kWh achetés au fournisseur. TVA 8 %."
+  },
+  "offers": [
+    { "supplier": "SUDenergie", "name": "Mäi Stroum smart", "type": "spot", "energyKwh": 0.106975, "fixedYear": 42, "calculixTotal": 1874.66, "note": "prix variable, indexé sur le marché" },
+    { "supplier": "SUDenergie", "name": "mäi Stroum", "type": "fixed", "energyKwh": 0.1125, "fixedYear": 42, "calculixTotal": 1946.27 },
+    { "supplier": "Enovos", "name": "fix 3 naturstroum home mono 2027-01", "type": "fixed", "energyKwh": 0.11975, "fixedYear": 48, "calculixTotal": 2046.71, "note": "prix garanti jusqu'au 31/12/2029" },
+    { "supplier": "Sudstroum", "name": "TERRA", "type": "fixed", "energyKwh": 0.1229, "fixedYear": 45, "calculixTotal": 2084.29 },
+    { "supplier": "Enovos", "name": "fix 3 nova naturstroum home mono 2027-01", "type": "fixed", "energyKwh": 0.12325, "fixedYear": 48, "calculixTotal": 2092.07, "note": "prix garanti jusqu'au 31/12/2029" },
+    { "supplier": "Sudstroum", "name": "TERRA INVEST", "type": "fixed", "energyKwh": 0.1269, "fixedYear": 45, "calculixTotal": 2136.13 },
+    { "supplier": "Enovos", "name": "naturstroum home drive", "type": "bands", "energyKwh": 0.128241, "fixedYear": 48, "calculixTotal": 2156.75,
+      "bands": "wd:0-6=0.09213,6-17=0.13213,17-24=0.14213;we:0-6=0.09213,6-12=0.13213,12-17=0.09213,17-24=0.14213",
+      "note": "prix selon l'heure (semaine / week-end), grille de la facture Enovos" },
+    { "supplier": "Enovos", "name": "nova naturstroum home drive", "type": "bands", "energyKwh": 0.131741, "fixedYear": 48, "calculixTotal": 2202.11,
+      "bands": "wd:0-6=0.09563,6-17=0.13563,17-24=0.14563;we:0-6=0.09563,6-12=0.13563,12-17=0.09563,17-24=0.14563",
+      "note": "prix selon l'heure ; grille déduite de naturstroum home drive + 0,35 c€ (écart Calculix)" },
+    { "supplier": "Enovos", "name": "naturstroum home", "type": "fixed", "energyKwh": 0.13213, "fixedYear": 48, "calculixTotal": 2207.15 },
+    { "supplier": "Energy Revolt", "name": "BEE FLEXIBLE", "type": "spot", "energyKwh": 0.133337, "fixedYear": 42, "calculixTotal": 2216.31, "note": "prix variable, indexé sur le marché" },
+    { "supplier": "Enovos", "name": "nova naturstroum", "type": "fixed", "energyKwh": 0.13563, "fixedYear": 48, "calculixTotal": 2252.51 },
+    { "supplier": "Energy Revolt", "name": "BEE REVOLT", "type": "fixed", "energyKwh": 0.138, "fixedYear": 42, "calculixTotal": 2276.75 }
+  ]
+}

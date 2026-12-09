@@ -80,7 +80,7 @@ The cost board uses the NIBE energy log (heat pump consumption per hour, backup 
 | `MONTHLY_FEE` | Optional fixed monthly fee incl. VAT (subscription, network capacity, metering), added to the month projection |
 | `SHARED_KWH` | Optional all-in price per kWh covered by an energy community (Luxembourg, via Leneda) |
 | `ENERGY_BANDS` | Line-by-line mode, takes precedence over `PRICE_KWH`: supplier energy price excl. VAT per local hour band, e.g. `wd:0-6=0.09213,6-17=0.13213,17-24=0.14213;we:...` (`wd` Monday to Friday, `we` weekend, `all` every day) |
-| `TAX_KWH`, `COMPENSATION_KWH` | Line-by-line mode: per-kWh taxes on the kWh bought from the supplier (the compensation can be negative) |
+| `TAX_KWH`, `COMPENSATION_KWH` | Line-by-line mode: per-kWh taxes on the kWh bought from the supplier (the compensation can be negative). `COMPENSATION_KWH` takes a single rate or dated rates, each valid from its local day: `2026-01-01=-0.001;2026-08-01=-0.0371;2027-01-01=-0.001` |
 | `NETWORK_KWH`, `VAT` | Line-by-line mode: network charge on all consumption (shared kWh included), and the VAT rate (e.g. `0.08`) |
 | `SHARED_ENERGY_KWH`, `SHARED_VAT` | Line-by-line mode: price per kWh billed by the energy community, and its VAT rate; the network charge is added on top |
 | `TIMEZONE` | Time zone for days and off-peak hours (default `Europe/Paris`) |

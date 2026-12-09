@@ -2,9 +2,11 @@ node_modules/
 .wrangler/
 .dev.vars
 .env
-data/
+/data/
 *.db
 *.db-wal
 *.db-shm
-wrangler.jsonc
 leneda.env
+leneda-state.json
+*.log
+wrangler.jsonc

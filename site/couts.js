@@ -46,13 +46,17 @@
     };
     const all = [...P.wd, ...P.we], pmin = Math.min(...all), pmax = Math.max(...all);
     const band = (p) => (pmax - pmin < 1e-9 ? "base" : p - pmin < 1e-9 ? "creuse" : pmax - p < 1e-9 ? "pointe" : "base");
+    // Grille = taux de compensation du jour ; un quart d'heure d'une autre période garde le taux ILR de son jour.
+    const steps = Array.isArray(T.compSteps) && T.compSteps.length > 1 && T.comp != null ? T.compSteps : null;
+    const compAt = (day) => { let v = steps[0][1]; for (const [d, x] of steps) if (day >= d) v = x; return v; };
     const rows = [];
     for (const [ts, kw, sk] of D.q || []) {
       if (kw == null || !Number.isFinite(+kw)) continue;
-      const sec = ts > 1e11 ? ts / 1000 : ts, [c, dm] = local(sec), price = (c.we ? P.we : P.wd)[c.h];
+      const sec = ts > 1e11 ? ts / 1000 : ts, [c, dm] = local(sec), grid = (c.we ? P.we : P.wd)[c.h];
+      const price = steps ? grid + (compAt(c.day) - T.comp) * (1 + (T.vat ?? 0)) : grid;
       const k = Math.max(0, +kw), kwh = k * Q;
       rows.push({ kw: k, kwh, sh: sk == null ? 0 : Math.min(kwh, Math.max(0, +sk) * Q), h: c.h, m: c.h * 60 + c.mi + dm, we: c.we,
-        mo: c.mo, doy: c.doy, day: c.day, utcH: (((sec % 86400) + 86400) % 86400) / 3600, price, band: band(price) });
+        mo: c.mo, doy: c.doy, day: c.day, utcH: (((sec % 86400) + 86400) % 86400) / 3600, price, dc: price - grid, band: band(grid) });
     }
     return { rows, days: rows.length / 96, pmin, pmax, pavg: all.reduce((s, v) => s + v, 0) / all.length };
   }
@@ -307,13 +311,18 @@
   function renderMarket(cur) {
     if (!MK || !MK.offers) { $("mk-table").innerHTML = ""; $("mk-why").textContent = tr("Données Calculix indisponibles."); return; }
     const N = MK.network, X = MK.taxes, vat = X.vat, pref = N.fixedMonthlyByPref[T.pref] != null ? T.pref : 7;
-    const perKwh = (e) => (e + X.compensationKwh + X.electricityTaxKwh + N.kwh) * (1 + vat);
+    // Compensation : taux du jour du serveur (daté, suit les règlements ILR) ; celui du fichier seulement à défaut.
+    const comp = T.comp ?? X.compensationKwh;
+    const perKwh = (e) => (e + comp + X.electricityTaxKwh + N.kwh) * (1 + vat);
     const monthly = (f) => (f / 12 + N.fixedMonthlyByPref[pref] + N.meteringMonthly) * (1 + vat);
     const rows = MK.offers.map((o) => {
       const B = o.type === "bands" ? parseBands(o.bands) : null;
-      const price = B ? (r) => perKwh(bandAt(B, r.we, r.h) ?? o.energyKwh) : () => perKwh(o.energyKwh);
+      // r.dc : écart de compensation du jour du quart d'heure (taux ILR daté) ; les offres le subissent comme la tienne.
+      const price = B ? (r) => perKwh(bandAt(B, r.we, r.h) ?? o.energyKwh) + (r.dc || 0) : (r) => perKwh(o.energyKwh) + (r.dc || 0);
       // Ton offre = celle dont la grille redonne exactement tes prix horaires : elle garde ton fixe réel (remises comprises).
-      const mine = !!B && [false, true].every((we) => [...Array(24)].every((_, h) => Math.abs(perKwh(bandAt(B, we, h)) - T.prices[we ? "we" : "wd"][h]) < 1e-4));
+      // Comparée avec les taxes et le réseau du serveur (taux du jour), pas ceux du fichier Calculix qui peuvent dater.
+      const mineKwh = T.vat != null && T.comp != null ? (e) => (e + (T.tax ?? 0) + T.comp + (T.net ?? 0)) * (1 + T.vat) : perKwh;
+      const mine = !!B && [false, true].every((we) => [...Array(24)].every((_, h) => Math.abs(mineKwh(bandAt(B, we, h)) - T.prices[we ? "we" : "wd"][h]) < 1e-4));
       return { o, mine, r: offer(M.rows, M.days, T.shared, price, mine && T.monthly ? T.monthly : monthly(o.fixedYear)) };
     }).sort((a, b) => a.r.year - b.r.year);
     const head = ["Fournisseur", "Offre", "Énergie HT c€/kWh", "Fixe fournisseur HT €/an", "Ta conso, 12 mois", "Écart", "Calculix 12 000 kWh"];

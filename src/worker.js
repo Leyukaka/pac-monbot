@@ -440,6 +440,8 @@ async function series(env, q, house) {
 //    ENERGY_BANDS "wd:0-6=0.09213,6-17=0.13213,17-24=0.14213;we:0-6=0.09213,6-12=0.13213,12-17=0.09213,17-24=0.14213"
 //      (wd = lundi-vendredi, we = samedi-dimanche, all = tous les jours ; heures locales entières, 24 h couvertes)
 //    TAX_KWH, COMPENSATION_KWH (peut être négatif) : sur les kWh du fournisseur seulement ;
+//      COMPENSATION_KWH accepte un taux fixe ("-0.001") ou des taux datés, chacun valable à partir de son jour local :
+//      "2026-01-01=-0.001;2026-08-01=-0.0371;2027-01-01=-0.001" (le taux ILR change par règlement, parfois en cours d'année) ;
 //    NETWORK_KWH : sur toute la consommation (partage compris) ; VAT (0.08) ;
 //    SHARED_ENERGY_KWH + SHARED_VAT : prix du kWh facturé par la communauté énergétique (le réseau s'y ajoute).
 // Communs : MONTHLY_FEE (TTC par mois), PREF_KW + OVERRUN_KWH (TTC du kWh au-delà de Pref par quart d'heure), TIMEZONE.
@@ -463,19 +465,44 @@ function parseBands(s) {
 }
 const bandPrice = (B, we, h) => (B[we ? "we" : "wd"] || B.all).find(([a, b]) => h >= a && h < b)[2];
 
+// Taux daté : [[jour local "AAAA-MM-JJ", valeur], ...] trié ; un nombre seul = valable depuis toujours. null si illisible.
+function parseDated(s) {
+  const val = (x) => { const t = x.trim().replace(/[−–]/g, "-").replace(",", "."); const n = t === "" ? NaN : Number(t); return Number.isFinite(n) ? n : null; };
+  const str = String(s ?? "").trim();
+  if (!str) return null;
+  if (!str.includes("=")) { const n = val(str); return n == null ? null : [["0000-00-00", n]]; }
+  const out = [];
+  for (const part of str.split(";").map((p) => p.trim()).filter(Boolean)) {
+    const m = part.match(/^(\d{4}-\d{2}-\d{2})\s*=\s*(.+)$/), n = m ? val(m[2]) : null;
+    if (!m || n == null || Number.isNaN(Date.parse(m[1] + "T00:00:00Z")) || new Date(m[1] + "T00:00:00Z").toISOString().slice(0, 10) !== m[1]) return null;
+    if (out.some(([d]) => d === m[1])) return null; // même date deux fois : ambigu
+    out.push([m[1], n]);
+  }
+  return out.length ? out.sort((a, b) => (a[0] < b[0] ? -1 : 1)) : null;
+}
+// Taux en vigueur un jour local donné (avant la première date : la première valeur).
+const datedAt = (steps, day) => { let v = steps[0][1]; for (const [d, x] of steps) if (day >= d) v = x; return v; };
+const localDay = (tz, ts = nowS()) => new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(ts * 1000));
+
 function tariff(env) {
   const num = (v, neg = false) => { const s = String(v ?? "").trim(); if (!s) return null; const n = Number(s.replace(",", ".")); return Number.isFinite(n) && (neg || n > 0) ? n : null; };
   const common = { tz: env.TIMEZONE || "Europe/Paris", monthly: num(env.MONTHLY_FEE), pref: num(env.PREF_KW), overrun: num(env.OVERRUN_KWH) };
   const B = parseBands(env.ENERGY_BANDS);
   if (B) {
-    const vat = num(env.VAT, true) ?? 0, net = num(env.NETWORK_KWH, true) ?? 0, tax = num(env.TAX_KWH, true) ?? 0, comp = num(env.COMPENSATION_KWH, true) ?? 0;
+    const vat = num(env.VAT, true) ?? 0, net = num(env.NETWORK_KWH, true) ?? 0, tax = num(env.TAX_KWH, true) ?? 0;
+    // Compensation : taux du jour (affichage, grille de prix) + étapes datées (calcul jour par jour).
+    // Illisible : 0 appliqué, mais signalé dans le libellé du tarif et le journal (pas de repli silencieux).
+    const parsed = parseDated(env.COMPENSATION_KWH), compBad = parsed == null && String(env.COMPENSATION_KWH ?? "").trim() !== "";
+    if (compBad) console.warn("COMPENSATION_KWH illisible, 0 appliqué :", env.COMPENSATION_KWH);
+    const compSteps = parsed ?? [["0000-00-00", 0]], today = localDay(common.tz), comp = datedAt(compSteps, today);
     const se = num(env.SHARED_ENERGY_KWH, true), sv = num(env.SHARED_VAT, true) ?? 0;
     const prices = Object.values(B).flat().map((x) => x[2]);
-    return { ...common, mode: "bands", B, vat, net, tax, comp, se, sv,
-      supplier: (we, h) => (bandPrice(B, we, h) + tax + comp + net) * (1 + vat),
+    return { ...common, mode: "bands", B, vat, net, tax, comp, compSteps, today, se, sv,
+      // day (jour local) : taux de compensation de ce jour ; absent : celui d'aujourd'hui.
+      supplier: (we, h, _min, day) => (bandPrice(B, we, h) + tax + (day ? datedAt(compSteps, day) : comp) + net) * (1 + vat),
       shared: se != null ? se * (1 + sv) + net * (1 + vat) : null,
       label: `fournisseur ${fr4(Math.min(...prices))} à ${fr4(Math.max(...prices))} €/kWh HT selon l'heure · réseau ${fr4(net)} · ` +
-        `compensation ${fr4(comp)} · TVA ${Math.round(vat * 100)} %` + (se != null ? ` · partagé ${fr4(se)} + réseau` : "") };
+        `compensation ${compBad ? "ILLISIBLE (0)" : fr4(comp)} · TVA ${Math.round(vat * 100)} %` + (se != null ? ` · partagé ${fr4(se)} + réseau` : "") };
   }
   const base = num(env.PRICE_KWH) ?? 0.1952, hc = num(env.PRICE_HC), hcHours = String(env.HC_HOURS || "22-6");
   const ranges = hc ? hcHours.split(",").map((r) => r.split("-").map((x) => { if (!/^\s*\d{1,2}(:\d{2})?\s*$/.test(x)) return NaN; const [h, m] = x.trim().split(":").map(Number); return h * 60 + (m || 0); }))
@@ -520,7 +547,7 @@ async function costCompute(env, T) {
   const byHour = new Map();
   for (const q of grid) {
     const hts = Math.floor(q.ts / 3600) * 3600, l = local(hts), d = day(l.day);
-    const S = T.supplier(l.we, l.h, l.min + (q.ts - hts) / 60 + 7);
+    const S = T.supplier(l.we, l.h, l.min + (q.ts - hts) / 60 + 7, l.day);
     const g = q.kw * 0.25, x = q.sh != null ? Math.min(q.sh, q.kw) * 0.25 : null, Sh = T.shared ?? S;
     const eur = x != null ? (g - x) * S + x * Sh : g * S;
     d.grid += g; d.gridQ++; d.meterEur += eur; d.peak = Math.max(d.peak, q.kw);
@@ -543,7 +570,7 @@ async function costCompute(env, T) {
   }
   for (const [ts, h] of hours) {
     const l = local(ts), d = day(l.day);
-    const S = (T.supplier(l.we, l.h, l.min + 15) + T.supplier(l.we, l.h, l.min + 45)) / 2;
+    const S = (T.supplier(l.we, l.h, l.min + 15, l.day) + T.supplier(l.we, l.h, l.min + 45, l.day)) / 2;
     if (h.pac != null) {
       // Heure complète au compteur : la PAC paie le même mélange (tranche, partage) que la maison sur cette heure.
       const m = byHour.get(ts), p = m && m.q === 4 && m.kwh > 0 ? m.eur / m.kwh : S;
@@ -594,7 +621,7 @@ async function costData(env, q) {
   return {
     tz: T.tz, period: { d0, d1, span: all?.a ? { from: dayOf(all.a), to: dayOf(all.b) } : null },
     tariff: { mode: T.mode, label: T.label, monthly: T.monthly, pref: T.pref, overrun: T.overrun, shared: T.shared,
-      vat: T.vat ?? null, net: T.net ?? null, tax: T.tax ?? null, comp: T.comp ?? null, se: T.se ?? null, sv: T.sv ?? null,
+      vat: T.vat ?? null, net: T.net ?? null, tax: T.tax ?? null, comp: T.comp ?? null, compSteps: T.compSteps ?? null, se: T.se ?? null, sv: T.sv ?? null,
       prices: { wd: hours(false), we: hours(true) } },
     q: qs,
   };
@@ -650,7 +677,7 @@ async function analysisCompute(env, T, d0 = null, d1 = null) {
     if (!inside(l)) continue;
     const b = bandOf(l.we, l.h);
     meterFrom ??= q.ts; meterTo = q.ts;
-    const S = T.supplier(l.we, l.h, l.h * 60 + 30), Sh = T.shared ?? S;
+    const S = T.supplier(l.we, l.h, l.h * 60 + 30, l.day), Sh = T.shared ?? S;
     const g = q.kw * 0.25, x = q.sh != null ? Math.min(q.sh, q.kw) * 0.25 : null;
     const eur = x != null ? (g - x) * S + x * Sh : g * S;
     bands.house[b].kwh += g; bands.house[b].eur += eur;
@@ -670,7 +697,7 @@ async function analysisCompute(env, T, d0 = null, d1 = null) {
   for (const [ts, k] of pac) {
     const l = local(ts); if (!inside(l)) continue;
     const b = bandOf(l.we, l.h), m = byHour.get(ts);
-    const p = m && m.q === 4 && m.kwh > 0 ? m.eur / m.kwh : T.supplier(l.we, l.h, l.h * 60 + 30);
+    const p = m && m.q === 4 && m.kwh > 0 ? m.eur / m.kwh : T.supplier(l.we, l.h, l.h * 60 + 30, l.day);
     bands.pac[b].kwh += k; bands.pac[b].eur += k * p;
     const P = prof[l.we ? "we" : "wd"]; P.pac[l.h] += k; P.pd.add(l.day);
     const M = mo(l.m); M.pacKwh += k; M.pacEur += k * p;
